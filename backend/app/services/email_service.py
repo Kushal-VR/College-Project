@@ -25,13 +25,6 @@ def store_otp(email: str, otp: str, purpose: str = "login") -> None:
 def verify_otp_code(email: str, otp: str, purpose: str = "login") -> bool:
     """Verify OTP code for given email and purpose, consuming it upon success."""
     normalized_email = email.lower()
-
-    # In development mode, allow master dev code 123456 as convenience fallback
-    if settings.ENVIRONMENT == "development" and otp.strip() == "123456":
-        logger.info(f"Dev bypass OTP accepted for {email}")
-        _OTP_CACHE.pop(normalized_email, None)
-        return True
-
     record = _OTP_CACHE.get(normalized_email)
     
     if not record:
@@ -368,4 +361,96 @@ def send_occluded_exit_security_alert(
         return True
     else:
         _dispatch_raw_smtp(to_email, subject, html_content, f"Security Alert: Covered Face Exit in {classroom}")
+        return True
+
+
+def send_unrecognized_face_alert(
+    to_email: str,
+    teacher_name: str,
+    classroom: str,
+    subject_name: str,
+    timestamp_str: str,
+    reason_tag: str,
+    photo_url: str,
+    async_send: bool = True
+) -> bool:
+    """Send an immediate email alert to the active class teacher with the unrecognized face photo (Cloudinary URL)."""
+    reason_label = (
+        "Student Not Enrolled in This Class"
+        if reason_tag == "NOT_IN_CLASSROOM"
+        else "Unrecognized / Unregistered Person"
+    )
+    email_subject = f"ALERT: {reason_label} in {classroom} ({subject_name})"
+
+    img_html = (
+        f'<div class="img-box">'
+        f'<div style="font-size:11px;color:#94a3b8;margin-bottom:8px;">CAPTURED FACE SNAPSHOT (Hosted on Cloudinary CDN)</div>'
+        f'<img src="{photo_url}" alt="Unrecognized Face" style="max-width:100%;max-height:360px;border-radius:8px;" />'
+        f'<div style="margin-top:8px;"><a href="{photo_url}" style="color:#60a5fa;font-size:12px;">Open Full-Resolution Image</a></div>'
+        f'</div>'
+        if photo_url
+        else '<div class="meta-box" style="color:#fbbf24;">Photo could not be uploaded; check CCTV audit logs.</div>'
+    )
+
+    html_content = f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <meta charset="utf-8">
+        <style>
+            body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background-color: #f8fafc; color: #0f172a; margin: 0; padding: 24px; }}
+            .container {{ max-width: 580px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 12px rgba(15,23,42,0.06); }}
+            .header {{ background: #b45309; padding: 22px 24px; color: #ffffff; }}
+            .alert-title {{ font-size: 20px; font-weight: 800; margin-top: 4px; }}
+            .body {{ padding: 24px; font-size: 14px; line-height: 1.5; }}
+            .img-box {{ background: #0f172a; border-radius: 10px; padding: 12px; text-align: center; margin: 16px 0; }}
+            .meta-box {{ background: #f1f5f9; border-radius: 10px; padding: 14px; margin: 16px 0; font-size: 13px; }}
+            .footer {{ background: #f8fafc; border-top: 1px solid #e2e8f0; padding: 14px 24px; font-size: 11px; color: #64748b; text-align: center; }}
+        </style>
+    </head>
+    <body>
+        <div class="container">
+            <div class="header">
+                <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 1px; font-weight: 700; opacity: 0.9;">LIVE CLASSROOM ALERT</div>
+                <div class="alert-title">{reason_label}</div>
+            </div>
+            <div class="body">
+                <p>Hello <strong>{teacher_name}</strong>,</p>
+                <p>An unrecognized face was detected during your active class. Please review this person in your <strong>Teacher Portal &rarr; Unrecognized Faces</strong> tab, where you can:</p>
+                <ul>
+                    <li><strong>Attach to a Student</strong> if they belong to your class</li>
+                    <li><strong>Mark as Unrecognized</strong> to keep flagged for audit</li>
+                    <li><strong>Delete</strong> the snapshot from Cloudinary</li>
+                </ul>
+                <div class="meta-box">
+                    <div>Classroom: <strong>{classroom}</strong></div>
+                    <div>Subject: <strong>{subject_name}</strong></div>
+                    <div>Detected At: <strong>{timestamp_str}</strong></div>
+                    <div>Classification: <strong style="color:#b45309;">{reason_label}</strong></div>
+                </div>
+                {img_html}
+            </div>
+            <div class="footer">
+                Automated Classroom Alert &bull; Smart AI-Based CCTV Attendance Ledger
+            </div>
+        </div>
+    </body>
+    </html>
+    """
+
+    if not settings.SMTP_USERNAME or not settings.SMTP_PASSWORD:
+        logger.warning("SMTP credentials missing; skipping unrecognized face email dispatch.")
+        return False
+
+    plain = f"{reason_label} in {classroom} ({subject_name}) at {timestamp_str}. Photo: {photo_url}"
+    if async_send:
+        thread = threading.Thread(
+            target=_dispatch_raw_smtp,
+            args=(to_email, email_subject, html_content, plain),
+            daemon=True
+        )
+        thread.start()
+        return True
+    else:
+        _dispatch_raw_smtp(to_email, email_subject, html_content, plain)
         return True

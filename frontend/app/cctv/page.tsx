@@ -712,10 +712,16 @@ export default function CCTVPage() {
         headers: getAuthHeaders(token),
       });
       if (res.ok) {
-        const data = await res.json();
+        const data: CameraItem[] = await res.json();
         setCameras(data);
         if (data.length > 0 && !selectedCam) {
-          setSelectedCam(data[0]);
+          const roomMatch = selectedClassroom
+            ? data.find((c) => (c.classroom || "").trim().toLowerCase() === selectedClassroom.trim().toLowerCase())
+            : null;
+          const initialCam = roomMatch || data[0];
+          setSelectedCam(initialCam);
+          setStreamSource(String(initialCam.id));
+          setFeedMode("CCTV");
         }
       }
     } catch (err) {
@@ -1283,6 +1289,14 @@ export default function CCTVPage() {
           if (data.classroom_info) {
             setClassroomScopeInfo(data.classroom_info);
           }
+          if (autoAttendance && recList.length > 0) {
+            // Take attendance ONCE and automatically turn Auto-Attendance OFF
+            setAutoAttendance(false);
+            setAttendanceResult(
+              `✓ Recorded ${recList.length} student(s) PRESENT — Auto-Attendance turned OFF automatically.`
+            );
+            return;
+          }
         }
       } catch {
         // Silently retry
@@ -1335,8 +1349,8 @@ export default function CCTVPage() {
           return;
         }
 
-        // Optimize resolution for high-speed multi-face inference (800px width limit)
-        const targetW = Math.min(800, video.videoWidth);
+        // Match YuNet native 640px width for fastest multi-face inference & tiny payload
+        const targetW = Math.min(640, video.videoWidth);
         const scaleFactor = video.videoWidth / targetW;
         const targetH = Math.round(video.videoHeight / scaleFactor);
 
@@ -1350,11 +1364,16 @@ export default function CCTVPage() {
         }
 
         tempCtx.drawImage(video, 0, 0, targetW, targetH);
-        const dataUrl = tempCanvas.toDataURL("image/jpeg", 0.70);
+        const dataUrl = tempCanvas.toDataURL("image/jpeg", 0.65);
 
-        const res = await fetch(`${API_BASE_URL}/biometrics/recognize`, {
+        const directApiBase =
+          typeof window !== "undefined" && API_BASE_URL === "/api"
+            ? `http://${window.location.hostname}:8000/api`
+            : API_BASE_URL;
+
+        const res = await fetch(`${directApiBase}/biometrics/recognize`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: getAuthHeaders(token),
           body: JSON.stringify({
             image_base64: dataUrl,
             timetable_id: currentSlot ? currentSlot.id : undefined,
@@ -1393,9 +1412,11 @@ export default function CCTVPage() {
               return Array.from(map.values()).slice(0, 15);
             });
 
-            if (autoAttendance) {
+            if (autoAttendance && recList.length > 0) {
+              // Take attendance ONCE and automatically turn Auto-Attendance OFF
+              setAutoAttendance(false);
               setAttendanceResult(
-                `✓ Verified ${recList.length} Classroom Student(s) PRESENT for Period ${currentSlot.period_number} (${currentSlot.classroom})`
+                `✓ Recorded ${recList.length} Classroom Student(s) PRESENT for Period ${currentSlot.period_number} (${currentSlot.classroom}) — Auto-Attendance stopped.`
               );
             }
           }
@@ -1492,14 +1513,13 @@ export default function CCTVPage() {
 
       let finalStreamUrl = cameraForm.stream_url.trim();
       if (cameraForm.camera_type === "RTSP") {
-        if (cameraForm.rtsp_ip) {
+        // Prioritize explicit Direct RTSP Stream URI if user entered one; otherwise build from IP/port/channel
+        if (!finalStreamUrl && cameraForm.rtsp_ip) {
           const auth = cameraForm.rtsp_user ? `${cameraForm.rtsp_user}:${cameraForm.rtsp_pass || ""}@` : "";
           finalStreamUrl = `rtsp://${auth}${cameraForm.rtsp_ip}:${cameraForm.rtsp_port || "554"}/stream${cameraForm.rtsp_channel || "1"}`;
         }
       } else if (cameraForm.camera_type === "WEBCAM") {
         finalStreamUrl = cameraForm.usb_index || "0";
-      } else if (cameraForm.camera_type === "VIRTUAL") {
-        finalStreamUrl = "demo";
       }
 
       const payload = {
@@ -1530,7 +1550,19 @@ export default function CCTVPage() {
       await Promise.all([loadCameras(), loadClassrooms()]);
       setSelectedClassroom(targetRoom);
       fetchActiveClass(targetRoom);
+      // Stop laptop webcam if active and automatically start streaming the newly deployed CCTV
+      if (useLaptopCam && videoRef.current && videoRef.current.srcObject) {
+        const s = videoRef.current.srcObject as MediaStream;
+        s.getTracks().forEach((t) => t.stop());
+        videoRef.current.srcObject = null;
+      }
+      setUseLaptopCam(false);
+      setUseVirtualCam(false);
       setSelectedCam(data);
+      setStreamSource(String(data.id));
+      setFeedMode("CCTV");
+      setStreamError(false);
+      setStreamTimestamp(Date.now());
 
       setAddCamSuccess(`Camera "${data.name}" deployed to ${targetRoom} successfully!`);
       setTimeout(() => {
@@ -1638,8 +1670,31 @@ export default function CCTVPage() {
               id="classroom-selector"
               value={selectedClassroom}
               onChange={(e) => {
-                setSelectedClassroom(e.target.value);
-                fetchActiveClass(e.target.value);
+                const newRoom = e.target.value;
+                setSelectedClassroom(newRoom);
+                fetchActiveClass(newRoom);
+                // Always stop laptop webcam when switching rooms; only run webcam when explicitly selected & streamed
+                if (useLaptopCam && videoRef.current && videoRef.current.srcObject) {
+                  const s = videoRef.current.srcObject as MediaStream;
+                  s.getTracks().forEach((t) => t.stop());
+                  videoRef.current.srcObject = null;
+                }
+                setUseLaptopCam(false);
+                setUseVirtualCam(false);
+                // Automatically switch to the CCTV camera assigned to the selected room
+                const roomCam = cameras.find(
+                  (c) => (c.classroom || "").trim().toLowerCase() === newRoom.trim().toLowerCase()
+                );
+                setFeedMode("CCTV");
+                setStreamError(false);
+                setStreamTimestamp(Date.now());
+                if (roomCam) {
+                  setSelectedCam(roomCam);
+                  setStreamSource(String(roomCam.id));
+                } else {
+                  setSelectedCam(null);
+                  setStreamSource("webcam");
+                }
               }}
               className="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-300 text-slate-900 font-bold text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-inner cursor-pointer"
             >
@@ -1672,13 +1727,37 @@ export default function CCTVPage() {
             <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200 shrink-0">
               <select
                 value={streamSource}
-                onChange={(e) => setStreamSource(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setStreamSource(val);
+                  if (val === "webcam") {
+                    // Only show standby until user explicitly clicks Stream Now
+                    setFeedMode("WEBCAM");
+                  } else {
+                    const cam = cameras.find((c) => String(c.id) === val);
+                    if (cam) {
+                      if (useLaptopCam && videoRef.current && videoRef.current.srcObject) {
+                        const s = videoRef.current.srcObject as MediaStream;
+                        s.getTracks().forEach((t) => t.stop());
+                        videoRef.current.srcObject = null;
+                      }
+                      setUseLaptopCam(false);
+                      setUseVirtualCam(false);
+                      setSelectedCam(cam);
+                      setSelectedClassroom(cam.classroom);
+                      fetchActiveClass(cam.classroom);
+                      setFeedMode("CCTV");
+                      setStreamError(false);
+                      setStreamTimestamp(Date.now());
+                    }
+                  }
+                }}
                 className="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
               >
-                <option value="webcam">💻 Integrated Webcam</option>
+                <option value="webcam">Integrated Cam</option>
                 {cameras.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    📹 {c.name} ({c.classroom})
+                  <option key={c.id} value={String(c.id)}>
+                    Live: {c.name} ({c.classroom})
                   </option>
                 ))}
               </select>
@@ -1884,9 +1963,13 @@ export default function CCTVPage() {
               <div className="relative w-full h-full flex items-center justify-center bg-slate-950">
                 <img
                   key={`cctv-stream-${selectedCam.id}-${streamTimestamp}`}
-                  src={`${API_BASE_URL}/cctv/cameras/${selectedCam.id}/stream`}
+                  src={`${
+                    typeof window !== "undefined" && API_BASE_URL === "/api"
+                      ? `http://${window.location.hostname}:8000/api`
+                      : API_BASE_URL
+                  }/cctv/cameras/${selectedCam.id}/stream?t=${streamTimestamp}`}
                   alt={selectedCam.name}
-                  className="w-full h-full object-cover"
+                  className="w-full h-full object-contain bg-slate-950"
                   onError={() => setStreamError(true)}
                   onLoad={() => setStreamError(false)}
                 />
@@ -2367,10 +2450,10 @@ export default function CCTVPage() {
       {/* MODAL: ADD CCTV STREAM & ASSIGN CLASSROOM */}
       {/* ============================================================================== */}
       {showAddCameraModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150 my-auto">
             {/* Modal Header */}
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+            <div className="px-5 sm:px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
                 <span className="p-2 rounded-xl bg-blue-50 text-blue-600 border border-blue-100">
                   <Video className="w-5 h-5" />
@@ -2406,7 +2489,7 @@ export default function CCTVPage() {
               </div>
             )}
 
-            <form onSubmit={handleSaveCamera} className="p-6 space-y-4 text-xs">
+            <form onSubmit={handleSaveCamera} className="p-5 sm:p-6 space-y-4 text-xs overflow-y-auto flex-1">
               {/* Camera Name */}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -2506,12 +2589,11 @@ export default function CCTVPage() {
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                   Feed Protocol / Stream Medium
                 </label>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {[
                     { type: "RTSP", label: "RTSP Stream", desc: "Overhead CCTV / IP Camera", icon: Radio },
                     { type: "WEBCAM", label: "USB Hardware", desc: "Local USB Camera / Index", icon: CameraIcon },
-                    { type: "HTTP_MJPEG", label: "HTTP / MJPEG", desc: "Webcam / IP Web Stream", icon: Wifi },
-                    { type: "VIRTUAL", label: "Simulated Feed", desc: "Virtual Automated Stream", icon: Sparkles },
+                    { type: "HTTP_MJPEG", label: "HTTP / MJPEG", desc: "IP Web Stream", icon: Wifi },
                   ].map((item) => {
                     const isSelected = cameraForm.camera_type === item.type;
                     const Icon = item.icon;
@@ -2649,20 +2731,8 @@ export default function CCTVPage() {
                 </div>
               )}
 
-              {/* Sensor & Quality Settings */}
-              <div className="grid grid-cols-3 gap-2">
-                <div>
-                  <label className="text-[10px] font-semibold text-slate-600 block mb-1">Direction</label>
-                  <select
-                    value={cameraForm.crossing_direction}
-                    onChange={(e) => setCameraForm({ ...cameraForm, crossing_direction: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs text-slate-800 font-medium"
-                  >
-                    <option value="LEFT_TO_RIGHT_ENTRY">Left &rarr; Right</option>
-                    <option value="RIGHT_TO_LEFT_ENTRY">Right &rarr; Left</option>
-                  </select>
-                </div>
-
+              {/* Quality Settings */}
+              <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="text-[10px] font-semibold text-slate-600 block mb-1">Resolution</label>
                   <select

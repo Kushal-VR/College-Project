@@ -103,54 +103,18 @@ class CCTVStreamManager:
         }
 
     def generate_synthetic_frame(self, camera_name: str, classroom: str, crossing_dir: str) -> np.ndarray:
-        """Generate a neutral, clean surveillance monitor standby screen when cameras are awaiting RTSP signal."""
+        """Generate a clean, minimal standby frame when a camera stream is offline."""
         width, height = 960, 540
-        # Dark security monitor canvas
-        frame = np.full((height, width, 3), (18, 14, 11), dtype=np.uint8)
-
-        # Subtle grid lines
-        for y in range(60, height - 40, 60):
-            cv2.line(frame, (0, y), (width, y), (28, 22, 18), 1)
-        for x in range(60, width, 80):
-            cv2.line(frame, (x, 40), (x, height - 32), (28, 22, 18), 1)
-
-        # Center Status Card
+        frame = np.full((height, width, 3), (23, 18, 15), dtype=np.uint8)
         cx, cy = width // 2, height // 2
-        card_w, card_h = 560, 180
-        cv2.rectangle(frame, (cx - card_w // 2, cy - card_h // 2), (cx + card_w // 2, cy + card_h // 2), (26, 20, 16), -1)
-        cv2.rectangle(frame, (cx - card_w // 2, cy - card_h // 2), (cx + card_w // 2, cy + card_h // 2), (55, 45, 38), 1)
 
-        # Corner reticles
-        ret_size = 18
-        for sx, sy in [
-            (cx - card_w // 2, cy - card_h // 2),
-            (cx + card_w // 2, cy - card_h // 2),
-            (cx - card_w // 2, cy + card_h // 2),
-            (cx + card_w // 2, cy + card_h // 2)
-        ]:
-            dx = ret_size if sx < cx else -ret_size
-            dy = ret_size if sy < cy else -ret_size
-            cv2.line(frame, (sx, sy), (sx + dx, sy), (56, 189, 248), 2)
-            cv2.line(frame, (sx, sy), (sx, sy + dy), (56, 189, 248), 2)
+        title = f"{camera_name}  |  {classroom or 'Classroom'}"
+        subtitle = "No live video signal"
+        (tw, _), _ = cv2.getTextSize(title, cv2.FONT_HERSHEY_SIMPLEX, 0.72, 2)
+        (sw, _), _ = cv2.getTextSize(subtitle, cv2.FONT_HERSHEY_SIMPLEX, 0.50, 1)
 
-        # Center Status Text
-        cv2.circle(frame, (cx - 190, cy - 25), 8, (0, 165, 255), -1)
-        cv2.putText(frame, "CCTV SURVEILLANCE FEED STANDBY", (cx - 165, cy - 18), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (255, 255, 255), 2)
-        cv2.putText(frame, f"Target Camera: {camera_name}", (cx - 165, cy + 12), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (200, 200, 200), 1)
-        cv2.putText(frame, f"Assigned Location: {classroom or 'Unassigned'}", (cx - 165, cy + 34), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (160, 160, 160), 1)
-        cv2.putText(frame, "Connecting to RTSP IP stream... (Verify IP & RTSP server)", (cx - 165, cy + 58), cv2.FONT_HERSHEY_SIMPLEX, 0.40, (100, 180, 255), 1)
-
-        # Top HUD Bar
-        cv2.rectangle(frame, (0, 0), (width, 42), (15, 23, 42), -1)
-        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        cv2.putText(frame, f"CAM: {camera_name} | {classroom or 'SURVEILLANCE GRID'} | {now_str}", (15, 26), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (255, 255, 255), 1)
-        cv2.circle(frame, (width - 30, 21), 6, (0, 165, 255), -1)
-        cv2.putText(frame, "STANDBY", (width - 95, 26), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (0, 165, 255), 1)
-
-        # Bottom In-Classroom Status Bar
-        cv2.rectangle(frame, (0, height - 32), (width, height), (15, 23, 42), -1)
-        cv2.putText(frame, "INSTITUTIONAL CCTV EDGE NETWORK • RTSP INGESTION ACTIVE", (20, height - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (56, 189, 248), 1)
-
+        cv2.putText(frame, title, (cx - tw // 2, cy - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.72, (240, 240, 240), 2, cv2.LINE_AA)
+        cv2.putText(frame, subtitle, (cx - sw // 2, cy + 26), cv2.FONT_HERSHEY_SIMPLEX, 0.50, (148, 163, 184), 1, cv2.LINE_AA)
         return frame
 
     def apply_stream_overlay(
