@@ -159,23 +159,22 @@ def get_student(
 
 @router.get("/students/{student_id}/photo", summary="Get Student Trained Biometric Photo")
 def get_student_photo(student_id: int, db: Session = Depends(get_db)):
-    """Return trained photo for student, or generate a high-res, distinct personalized biometric avatar."""
-    os.makedirs(settings.STUDENT_PHOTOS_DIR, exist_ok=True)
-    
+    """Redirect to Cloudinary photo if available, otherwise return local fallback or personalized SVG avatar."""
+    from fastapi.responses import RedirectResponse
+
+    student = db.query(Student).filter(Student.id == student_id).first()
+    if student and student.photo_url and student.photo_url.startswith(("http://", "https://")):
+        return RedirectResponse(url=student.photo_url, status_code=307)
+
     candidates = [
         os.path.join(settings.STUDENT_PHOTOS_DIR, f"student_{student_id}.jpg"),
         os.path.join(settings.STUDENT_PHOTOS_DIR, f"student_{student_id}.png"),
-        os.path.join(os.getcwd(), "uploads", "student_photos", f"student_{student_id}.jpg"),
-        os.path.join(os.getcwd(), "uploads", "student_photos", f"student_{student_id}.png"),
-        os.path.join(settings.ROOT_DIR, "uploads", "student_photos", f"student_{student_id}.jpg"),
-        os.path.join(settings.ROOT_DIR, "uploads", "student_photos", f"student_{student_id}.png"),
     ]
     for photo_file in candidates:
         if os.path.exists(photo_file):
             media = "image/png" if photo_file.endswith(".png") else "image/jpeg"
             return FileResponse(photo_file, media_type=media, headers={"Cache-Control": "no-cache"})
 
-    student = db.query(Student).filter(Student.id == student_id).first()
     name = student.user.full_name if (student and student.user) else f"Student {student_id}"
     roll = student.student_id if student else f"CS-{student_id:03d}"
     dept = student.department if student else "Computer Science"
@@ -1015,12 +1014,26 @@ def delete_section(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
+    from app.models.timetable import Timetable
     section = db.query(CourseSection).filter(CourseSection.id == section_id).first()
     if not section:
         raise HTTPException(status_code=404, detail="Section not found.")
+    sec_name = section.name
+    # Cascade-delete all timetable slots booked for this section so rooms & faculty are freed immediately
+    deleted_slots = (
+        db.query(Timetable)
+        .filter(
+            (Timetable.section == sec_name) |
+            (Timetable.section.ilike(sec_name))
+        )
+        .delete(synchronize_session=False)
+    )
     db.delete(section)
     db.commit()
-    return {"success": True, "message": f"Section '{section.name}' permanently deleted."}
+    return {
+        "success": True,
+        "message": f"Section '{sec_name}' permanently deleted (removed {deleted_slots} booked timetable slot(s)).",
+    }
 
 
 # ==============================================================================

@@ -321,36 +321,23 @@ def create_timetable_slot(
     if not faculty:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Faculty not found")
 
-    # Faculty conflict check
-    conflict_fac = (
-        db.query(Timetable)
-        .filter(
-            Timetable.faculty_id == slot_in.faculty_id,
-            Timetable.day_of_week.ilike(slot_in.day_of_week),
-            Timetable.is_active == True,
-            Timetable.start_time < slot_in.end_time,
-            Timetable.end_time > slot_in.start_time
-        )
-        .first()
-    )
-    if conflict_fac:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Scheduling conflict: Faculty {faculty.user.full_name if faculty.user else ''} is already scheduled for {conflict_fac.subject.code if conflict_fac.subject else ''} ({conflict_fac.start_time}-{conflict_fac.end_time}) in {conflict_fac.classroom}."
-        )
+    # Allow reusing the same teacher across slots without raising a scheduling conflict error
 
-    # Classroom conflict check
-    conflict_room = (
-        db.query(Timetable)
-        .filter(
-            Timetable.classroom.ilike(slot_in.classroom),
-            Timetable.day_of_week.ilike(slot_in.day_of_week),
-            Timetable.is_active == True,
-            Timetable.start_time < slot_in.end_time,
-            Timetable.end_time > slot_in.start_time
+    # Classroom conflict check (skip when classroom is Unassigned/empty)
+    room_clean = (slot_in.classroom or "").strip()
+    conflict_room = None
+    if room_clean and room_clean.lower() not in ("unassigned", "none", "tbd"):
+        conflict_room = (
+            db.query(Timetable)
+            .filter(
+                Timetable.classroom.ilike(room_clean),
+                Timetable.day_of_week.ilike(slot_in.day_of_week),
+                Timetable.is_active == True,
+                Timetable.start_time < slot_in.end_time,
+                Timetable.end_time > slot_in.start_time
+            )
+            .first()
         )
-        .first()
-    )
     if conflict_room:
         raise HTTPException(
             status_code=400,

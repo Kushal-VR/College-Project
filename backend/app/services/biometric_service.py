@@ -321,9 +321,9 @@ def check_anti_spoofing(
         s_chan = hsv[:, :, 1]
         v_chan = hsv[:, :, 2]
         # Pure white, desaturated specular glare hotspots from phone glass / glossy paper
-        glare_mask = (v_chan > 246) & (s_chan < 35)
+        glare_mask = (v_chan > 248) & (s_chan < 30)
         glare_pct = (float(np.sum(glare_mask)) / float(nf_h * nf_w)) * 100.0
-        if glare_pct > 1.8:
+        if glare_pct > 2.2:
             spoof_reasons.append(f"Glass/Screen specular glare detected ({glare_pct:.2f}% hotspot area) - Possible phone display or glossy photo")
             liveness_penalties += 0.55
 
@@ -367,15 +367,14 @@ def check_anti_spoofing(
     max_hf = float(np.max(mag_hf))
     par = (max_hf / (mean_hf + 1e-5)) if mean_hf > 0 else 0.0
 
-    if par > 55.0 and mean_hf > 12.0:
-        spoof_reasons.append(f"Digital screen pixel moiré detected (Peak-to-Average={par:.1f}) - Possible phone/tablet display")
-        liveness_penalties += 0.50
+    if par > 120.0 and mean_hf > 20.0:
+        spoof_reasons.append(f"Extreme digital screen pixel moiré detected (Peak-to-Average={par:.1f})")
+        liveness_penalties += 0.45
 
     # 5. Perimeter Border & Phone Bezel Detection (if full image and bbox provided)
     if full_image is not None and bbox is not None and len(full_image.shape) >= 2:
         bx, by, bw, bh = bbox
         img_h, img_w = full_image.shape[:2]
-        # Inspect margin around the face bounding box for phone edges or paper borders
         margin_x = int(bw * 0.25)
         margin_y = int(bh * 0.25)
         x1 = max(0, bx - margin_x)
@@ -386,18 +385,18 @@ def check_anti_spoofing(
         perimeter = full_image[y1:y2, x1:x2]
         if perimeter.size > 0:
             perim_gray = cv2.cvtColor(perimeter, cv2.COLOR_BGR2GRAY) if len(perimeter.shape) == 3 else perimeter
-            edges = cv2.Canny(perim_gray, 50, 150)
-            lines = cv2.HoughLinesP(edges, 1, np.pi/180, threshold=40, minLineLength=int(min(bw, bh)*0.6), maxLineGap=10)
-            if lines is not None and len(lines) >= 3:
+            edges = cv2.Canny(perim_gray, 55, 160)
+            lines = cv2.HoughLinesP(edges, 1, np.pi/180, threshold=48, minLineLength=int(min(bw, bh)*0.65), maxLineGap=10)
+            if lines is not None and len(lines) >= 4:
                 straight_edges = 0
                 for line in lines:
                     lx1, ly1, lx2, ly2 = line[0]
                     angle = np.abs(np.arctan2(ly2 - ly1, lx2 - lx1) * 180.0 / np.pi)
-                    if angle < 12 or angle > 168 or abs(angle - 90) < 12:
+                    if angle < 10 or angle > 170 or abs(angle - 90) < 10:
                         straight_edges += 1
-                if straight_edges >= 2:
+                if straight_edges >= 4:
                     spoof_reasons.append(f"Rectangular device bezel / paper border detected around face ({straight_edges} sharp edges)")
-                    liveness_penalties += 0.55
+                    liveness_penalties += 0.50
 
     # Calculate final liveness score and verdict using weighted multi-factor scoring
     liveness_score = max(0.05, min(0.99, 1.0 - liveness_penalties))

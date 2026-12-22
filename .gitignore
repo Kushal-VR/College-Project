@@ -47,6 +47,10 @@ htmlcov/
 attendance.db
 backend/attendance.db
 
+# Uploaded / Cached Media (stored on Cloudinary in production)
+uploads/
+backend/uploads/
+
 # Node / Next.js
 node_modules/
 frontend/node_modules/

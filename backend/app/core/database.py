@@ -24,12 +24,14 @@ else:
         "pool_recycle": 300,
     })
 
+is_using_sqlite_fallback = False
 try:
     engine = create_engine(settings.DATABASE_URL, **engine_kwargs)
     with engine.connect() as conn:
         conn.execute(text("SELECT 1"))
 except Exception as e:
-    logger.warning(f"Unable to connect to primary database ({settings.DATABASE_URL}): {e}. Falling back to SQLite dev database.")
+    is_using_sqlite_fallback = True
+    logger.warning(f"Unable to connect to primary database: {e}. Falling back to SQLite dev database.")
     root_db = os.path.join(settings.ROOT_DIR, "attendance.db").replace("\\", "/")
     engine = create_engine(f"sqlite:///{root_db}", connect_args={"check_same_thread": False})
 
@@ -51,7 +53,12 @@ def check_db_connection() -> Dict[str, Any]:
         with engine.connect() as connection:
             connection.execute(text("SELECT 1"))
         latency_ms = round((time.time() - start_time) * 1000, 2)
-        db_type = "PostgreSQL (Supabase)" if "postgres" in settings.DATABASE_URL else "SQLite (Local Dev)"
+        if is_using_sqlite_fallback:
+            db_type = "SQLite (Local Fallback — Supabase unreachable)"
+        elif "postgres" in settings.DATABASE_URL:
+            db_type = "PostgreSQL (Supabase)"
+        else:
+            db_type = "SQLite (Local Dev)"
         return {
             "status": "connected",
             "latency_ms": latency_ms,

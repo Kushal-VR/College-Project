@@ -74,6 +74,7 @@ interface ClassroomItem {
   capacity: number;
   room_type: string;
   is_active: boolean;
+  name?: string;
 }
 
 interface SubjectItem {
@@ -108,6 +109,8 @@ interface StudentItem {
     id: number;
     full_name: string;
     email: string;
+    phone_number?: string | null;
+    is_active?: boolean;
   };
 }
 
@@ -162,6 +165,159 @@ function AcademicManagementContent() {
   const [editingSection, setEditingSection] = useState<SectionItem | null>(null);
   const [assignedRoomForEdit, setAssignedRoomForEdit] = useState<string>("");
   const [savingRoom, setSavingRoom] = useState(false);
+
+  // Full Edit Modals State (Courses, Sections, Classrooms, Subjects, Students)
+  const [editCourse, setEditCourse] = useState<any | null>(null);
+  const [editSectionFull, setEditSectionFull] = useState<SectionItem | null>(null);
+  const [editClassroom, setEditClassroom] = useState<any | null>(null);
+  const [editSubject, setEditSubject] = useState<any | null>(null);
+  const [editStudent, setEditStudent] = useState<any | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  const handleSaveCourseEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editCourse) return;
+    setSavingEdit(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/academic/courses/${editCourse.id}`, {
+        method: "PUT",
+        headers: getAuthHeaders(token),
+        body: JSON.stringify({
+          code: editCourse.code,
+          course_code: editCourse.code,
+          name: editCourse.name,
+          course_name: editCourse.name,
+          description: editCourse.description,
+          is_active: editCourse.is_active,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.detail || "Failed to update course.");
+      setBanner({ type: "success", text: `Course "${editCourse.code}" updated successfully.` });
+      setEditCourse(null);
+      await loadCourses();
+    } catch (err: unknown) {
+      setBanner({ type: "error", text: err instanceof Error ? err.message : "Error updating course." });
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleSaveSectionFullEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editSectionFull) return;
+    setSavingEdit(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/academic/sections/${editSectionFull.id}`, {
+        method: "PUT",
+        headers: getAuthHeaders(token),
+        body: JSON.stringify({
+          name: editSectionFull.name,
+          course_code: editSectionFull.course_code,
+          semester: Number(editSectionFull.semester),
+          batch_year: editSectionFull.batch_year,
+          room_number: editSectionFull.room_number,
+          capacity: Number(editSectionFull.capacity),
+          is_active: editSectionFull.is_active,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.detail || "Failed to update section.");
+      setBanner({ type: "success", text: `Section "${editSectionFull.name}" updated successfully.` });
+      setEditSectionFull(null);
+      await loadSections();
+    } catch (err: unknown) {
+      setBanner({ type: "error", text: err instanceof Error ? err.message : "Error updating section." });
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleSaveClassroomEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editClassroom) return;
+    setSavingEdit(true);
+    try {
+      const roomName = editClassroom.room_number || editClassroom.name;
+      const res = await fetch(`${API_BASE_URL}/academic/classrooms/${editClassroom.id}`, {
+        method: "PUT",
+        headers: getAuthHeaders(token),
+        body: JSON.stringify({
+          name: roomName,
+          room_number: roomName,
+          building: editClassroom.building,
+          capacity: Number(editClassroom.capacity),
+          is_active: editClassroom.is_active,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.detail || "Failed to update classroom.");
+      setBanner({ type: "success", text: `Classroom "${roomName}" updated successfully.` });
+      setEditClassroom(null);
+      await loadClassrooms();
+    } catch (err: unknown) {
+      setBanner({ type: "error", text: err instanceof Error ? err.message : "Error updating classroom." });
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleSaveSubjectEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editSubject) return;
+    setSavingEdit(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/academic/subjects/${editSubject.id}`, {
+        method: "PUT",
+        headers: getAuthHeaders(token),
+        body: JSON.stringify({
+          name: editSubject.name,
+          department: editSubject.department,
+          semester: Number(editSubject.semester),
+          credits: Number(editSubject.credits),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.detail || "Failed to update subject.");
+      setBanner({ type: "success", text: `Subject "${editSubject.name}" updated successfully.` });
+      setEditSubject(null);
+      await loadSubjects();
+    } catch (err: unknown) {
+      setBanner({ type: "error", text: err instanceof Error ? err.message : "Error updating subject." });
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleSaveStudentEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editStudent) return;
+    setSavingEdit(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/academic/students/${editStudent.id}`, {
+        method: "PUT",
+        headers: getAuthHeaders(token),
+        body: JSON.stringify({
+          full_name: editStudent.full_name,
+          phone_number: editStudent.phone_number,
+          department: editStudent.department,
+          batch_year: editStudent.batch_year,
+          semester: Number(editStudent.semester),
+          section: editStudent.section,
+          is_active: editStudent.is_active,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.detail || "Failed to update student.");
+      setBanner({ type: "success", text: `Student "${editStudent.full_name}" updated successfully.` });
+      setEditStudent(null);
+      await loadStudents();
+    } catch (err: unknown) {
+      setBanner({ type: "error", text: err instanceof Error ? err.message : "Error updating student." });
+    } finally {
+      setSavingEdit(false);
+    }
+  };
   const [sectionForm, setSectionForm] = useState({
     name: "",
     course_code: "CSE",
@@ -1145,6 +1301,21 @@ function AcademicManagementContent() {
                               {course.is_active ? "Active" : "Archived"}
                             </span>
                             <button
+                              onClick={() =>
+                                setEditCourse({
+                                  id: course.id,
+                                  code: code,
+                                  name: name,
+                                  description: dept,
+                                  is_active: course.is_active ?? true,
+                                })
+                              }
+                              className="text-slate-400 hover:text-blue-600 p-1 rounded-lg hover:bg-blue-50 transition cursor-pointer"
+                              title="Edit Course"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
                               onClick={() => handleDeleteCourse(course.id, code)}
                               className="text-slate-400 hover:text-rose-600 p-1 rounded-lg hover:bg-rose-50 transition cursor-pointer"
                               title="Delete Course"
@@ -1269,13 +1440,22 @@ function AcademicManagementContent() {
                       <span>{sec.room_number && sec.room_number !== "Unassigned" ? sec.room_number : "Assign Classroom"}</span>
                       <Edit2 className="w-3 h-3 text-emerald-600 ml-0.5" />
                     </button>
-                    <button
-                      onClick={() => handleDeleteSection(sec.id)}
-                      className="text-slate-400 hover:text-rose-600 p-1 rounded-lg"
-                      title="Permanently Delete Section"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex items-center gap-1">
+                      <button
+                        onClick={() => setEditSectionFull({ ...sec })}
+                        className="text-slate-400 hover:text-blue-600 p-1 rounded-lg hover:bg-blue-50 transition cursor-pointer"
+                        title="Edit Section Details"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => handleDeleteSection(sec.id)}
+                        className="text-slate-400 hover:text-rose-600 p-1 rounded-lg"
+                        title="Permanently Delete Section"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               ))}
@@ -1320,6 +1500,21 @@ function AcademicManagementContent() {
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
                       Floor {room.floor || 1}
                     </span>
+                    <button
+                      onClick={() =>
+                        setEditClassroom({
+                          id: room.id,
+                          room_number: room.room_number || "",
+                          building: room.building || "",
+                          capacity: room.capacity || 60,
+                          is_active: room.is_active ?? true,
+                        })
+                      }
+                      className="text-slate-400 hover:text-blue-600 p-1 rounded-lg hover:bg-blue-50 transition cursor-pointer"
+                      title="Edit Classroom"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                    </button>
                     <button
                       onClick={() => handleDeleteClassroom(room.id, room.room_number || `Room ${room.id}`)}
                       className="text-slate-400 hover:text-rose-600 p-1 rounded-lg hover:bg-rose-50 transition cursor-pointer"
@@ -1428,13 +1623,31 @@ function AcademicManagementContent() {
                         {sub.faculty ? sub.faculty.user.full_name : "Assigned in Timetable"}
                       </span>
                     </div>
-                    <button
-                      onClick={() => handleDeleteSubject(sub.id, sub.code)}
-                      className="text-slate-400 hover:text-rose-600 p-1 rounded-lg hover:bg-rose-50 transition cursor-pointer"
-                      title="Delete Subject"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex items-center gap-1">
+                      <button
+                        onClick={() =>
+                          setEditSubject({
+                            id: sub.id,
+                            code: sub.code,
+                            name: sub.name,
+                            department: sub.department || "General",
+                            semester: sub.semester || 1,
+                            credits: sub.credits || 3,
+                          })
+                        }
+                        className="text-slate-400 hover:text-blue-600 p-1 rounded-lg hover:bg-blue-50 transition cursor-pointer"
+                        title="Edit Subject"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => handleDeleteSubject(sub.id, sub.code)}
+                        className="text-slate-400 hover:text-rose-600 p-1 rounded-lg hover:bg-rose-50 transition cursor-pointer"
+                        title="Delete Subject"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               ))}
@@ -1498,7 +1711,7 @@ function AcademicManagementContent() {
                                   : `/api/academic/students/${st.id}/photo?v=${st.id}`
                               }
                               alt={st.user.full_name}
-                              className="w-full h-full object-cover"
+                              className="w-full h-full object-cover object-top"
                               onError={(e) => {
                                 (e.currentTarget as HTMLImageElement).src = `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40"><rect width="40" height="40" fill="%232563eb" rx="10"/><text x="50%" y="55%" dominant-baseline="middle" text-anchor="middle" fill="white" font-weight="bold" font-family="sans-serif" font-size="14">${st.user.full_name.slice(0, 2).toUpperCase()}</text></svg>`;
                               }}
@@ -1538,6 +1751,25 @@ function AcademicManagementContent() {
                           >
                             <ScanFace className="w-3.5 h-3.5" />
                             <span>{st.biometric_enrolled ? "Retrain Faces" : "Capture Face"}</span>
+                          </button>
+                          <button
+                            onClick={() =>
+                              setEditStudent({
+                                id: st.id,
+                                student_id: st.student_id,
+                                full_name: st.user.full_name,
+                                phone_number: st.user.phone_number || "",
+                                department: st.department,
+                                batch_year: st.batch_year || "2023-2027",
+                                semester: st.semester || 1,
+                                section: st.section || "A",
+                                is_active: st.user.is_active ?? true,
+                              })
+                            }
+                            className="p-1.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-600 hover:text-blue-700 hover:bg-blue-50 hover:border-blue-200 transition cursor-pointer"
+                            title="Edit Student Info"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
                           </button>
                           <button
                             onClick={() => handleDeleteStudent(st.id, st.student_id)}
@@ -1710,7 +1942,7 @@ function AcademicManagementContent() {
                                     : `/api/academic/students/${st.id}/photo?v=${st.id}`
                                 }
                                 alt={st.user.full_name}
-                                className="w-full h-full rounded-md object-cover"
+                                className="w-full h-full rounded-md object-cover object-top"
                                 onError={(e) => {
                                   (e.currentTarget as HTMLImageElement).src = `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" fill="%232563eb" rx="6"/><text x="50%" y="55%" dominant-baseline="middle" text-anchor="middle" fill="white" font-weight="bold" font-family="sans-serif" font-size="11">${st.user.full_name.slice(0, 2).toUpperCase()}</text></svg>`;
                                 }}
@@ -1785,16 +2017,16 @@ function AcademicManagementContent() {
                           : `/api/academic/students/${selectedStudentForEnroll?.id}/photo?t=${Date.now()}`)
                       }
                       alt={selectedStudentForEnroll?.user.full_name || "Enrolled Face"}
-                      className="w-full h-full object-cover object-center"
+                      className="w-full h-full object-contain bg-slate-950"
                       onError={(e) => {
                         (e.currentTarget as HTMLImageElement).src = `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240"><rect width="240" height="240" fill="%232563eb" rx="16"/><text x="50%" y="55%" dominant-baseline="middle" text-anchor="middle" fill="white" font-weight="bold" font-family="sans-serif" font-size="36">${(selectedStudentForEnroll?.user.full_name || "ST").slice(0, 2).toUpperCase()}</text></svg>`;
                       }}
                     />
                     <div className="absolute inset-x-0 bottom-0 p-2.5 bg-gradient-to-t from-slate-950/80 via-slate-900/40 to-transparent flex items-center justify-between text-white">
                       <span className="text-[11px] font-bold flex items-center gap-1.5 text-emerald-400">
-                        <CheckCircle2 className="w-3.5 h-3.5" /> Enrolled Face (Square)
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Enrolled Portrait
                       </span>
-                      <span className="text-[10px] font-mono text-slate-300">Complete Portrait</span>
+                      <span className="text-[10px] font-mono text-slate-300">Full Frame</span>
                     </div>
                   </div>
 
@@ -2686,6 +2918,375 @@ function AcademicManagementContent() {
               <div className="pt-2 flex justify-end gap-2">
                 <button type="button" onClick={() => setShowStudentModal(false)} className="px-4 py-2 rounded-xl text-slate-600">Cancel</button>
                 <button type="submit" className="px-4 py-2 rounded-xl bg-blue-600 text-white font-bold">Register Student</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          EDIT MODALS: COURSE / SECTION / CLASSROOM / SUBJECT / STUDENT
+      ===================================================================== */}
+
+      {/* Edit Course Modal */}
+      {editCourse && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-sm font-bold text-slate-900">Edit Course ({editCourse.code})</h3>
+              <button onClick={() => setEditCourse(null)}><X className="w-4 h-4 text-slate-400" /></button>
+            </div>
+            <form onSubmit={handleSaveCourseEdit} className="space-y-3 text-xs">
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">Course Code</label>
+                <input
+                  type="text"
+                  required
+                  value={editCourse.code}
+                  onChange={(e) => setEditCourse({ ...editCourse, code: e.target.value })}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">Course Name</label>
+                <input
+                  type="text"
+                  required
+                  value={editCourse.name}
+                  onChange={(e) => setEditCourse({ ...editCourse, name: e.target.value })}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">Description</label>
+                <textarea
+                  rows={2}
+                  value={editCourse.description || ""}
+                  onChange={(e) => setEditCourse({ ...editCourse, description: e.target.value })}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2"
+                />
+              </div>
+              <label className="flex items-center gap-2 font-semibold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={Boolean(editCourse.is_active)}
+                  onChange={(e) => setEditCourse({ ...editCourse, is_active: e.target.checked })}
+                />
+                <span>Active Course</span>
+              </label>
+              <div className="pt-2 flex justify-end gap-2">
+                <button type="button" onClick={() => setEditCourse(null)} className="px-4 py-2 rounded-xl text-slate-600 cursor-pointer">Cancel</button>
+                <button type="submit" disabled={savingEdit} className="px-4 py-2 rounded-xl bg-blue-600 text-white font-bold cursor-pointer disabled:opacity-50">
+                  {savingEdit ? "Saving..." : "Save Changes"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Section Modal */}
+      {editSectionFull && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-sm font-bold text-slate-900">Edit Section ({editSectionFull.name})</h3>
+              <button onClick={() => setEditSectionFull(null)}><X className="w-4 h-4 text-slate-400" /></button>
+            </div>
+            <form onSubmit={handleSaveSectionFullEdit} className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Section Name</label>
+                  <input
+                    type="text"
+                    required
+                    value={editSectionFull.name}
+                    onChange={(e) => setEditSectionFull({ ...editSectionFull, name: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Course Code</label>
+                  <input
+                    type="text"
+                    required
+                    value={editSectionFull.course_code}
+                    onChange={(e) => setEditSectionFull({ ...editSectionFull, course_code: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Semester</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={10}
+                    required
+                    value={editSectionFull.semester}
+                    onChange={(e) => setEditSectionFull({ ...editSectionFull, semester: Number(e.target.value) })}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Capacity</label>
+                  <input
+                    type="number"
+                    min={1}
+                    required
+                    value={editSectionFull.capacity}
+                    onChange={(e) => setEditSectionFull({ ...editSectionFull, capacity: Number(e.target.value) })}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Batch Year</label>
+                  <input
+                    type="text"
+                    value={editSectionFull.batch_year || ""}
+                    onChange={(e) => setEditSectionFull({ ...editSectionFull, batch_year: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Classroom</label>
+                  <select
+                    value={editSectionFull.room_number || ""}
+                    onChange={(e) => setEditSectionFull({ ...editSectionFull, room_number: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2"
+                  >
+                    <option value="">Unassigned</option>
+                    {classrooms.map((c) => (
+                      <option key={c.id} value={c.room_number || c.name}>
+                        {c.room_number || c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className="pt-2 flex justify-end gap-2">
+                <button type="button" onClick={() => setEditSectionFull(null)} className="px-4 py-2 rounded-xl text-slate-600 cursor-pointer">Cancel</button>
+                <button type="submit" disabled={savingEdit} className="px-4 py-2 rounded-xl bg-blue-600 text-white font-bold cursor-pointer disabled:opacity-50">
+                  {savingEdit ? "Saving..." : "Save Changes"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Classroom Modal */}
+      {editClassroom && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-sm font-bold text-slate-900">Edit Classroom ({editClassroom.room_number})</h3>
+              <button onClick={() => setEditClassroom(null)}><X className="w-4 h-4 text-slate-400" /></button>
+            </div>
+            <form onSubmit={handleSaveClassroomEdit} className="space-y-3 text-xs">
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">Room Number / Name</label>
+                <input
+                  type="text"
+                  required
+                  value={editClassroom.room_number}
+                  onChange={(e) => setEditClassroom({ ...editClassroom, room_number: e.target.value })}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">Building</label>
+                <input
+                  type="text"
+                  required
+                  value={editClassroom.building}
+                  onChange={(e) => setEditClassroom({ ...editClassroom, building: e.target.value })}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">Capacity</label>
+                <input
+                  type="number"
+                  min={1}
+                  required
+                  value={editClassroom.capacity}
+                  onChange={(e) => setEditClassroom({ ...editClassroom, capacity: Number(e.target.value) })}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2"
+                />
+              </div>
+              <label className="flex items-center gap-2 font-semibold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={Boolean(editClassroom.is_active)}
+                  onChange={(e) => setEditClassroom({ ...editClassroom, is_active: e.target.checked })}
+                />
+                <span>Active Classroom</span>
+              </label>
+              <div className="pt-2 flex justify-end gap-2">
+                <button type="button" onClick={() => setEditClassroom(null)} className="px-4 py-2 rounded-xl text-slate-600 cursor-pointer">Cancel</button>
+                <button type="submit" disabled={savingEdit} className="px-4 py-2 rounded-xl bg-blue-600 text-white font-bold cursor-pointer disabled:opacity-50">
+                  {savingEdit ? "Saving..." : "Save Changes"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Subject Modal */}
+      {editSubject && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-sm font-bold text-slate-900">Edit Subject ({editSubject.code})</h3>
+              <button onClick={() => setEditSubject(null)}><X className="w-4 h-4 text-slate-400" /></button>
+            </div>
+            <form onSubmit={handleSaveSubjectEdit} className="space-y-3 text-xs">
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">Subject Name</label>
+                <input
+                  type="text"
+                  required
+                  value={editSubject.name}
+                  onChange={(e) => setEditSubject({ ...editSubject, name: e.target.value })}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">Department / Course</label>
+                <input
+                  type="text"
+                  required
+                  value={editSubject.department}
+                  onChange={(e) => setEditSubject({ ...editSubject, department: e.target.value })}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Semester</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={10}
+                    required
+                    value={editSubject.semester}
+                    onChange={(e) => setEditSubject({ ...editSubject, semester: Number(e.target.value) })}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Credits</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={10}
+                    required
+                    value={editSubject.credits}
+                    onChange={(e) => setEditSubject({ ...editSubject, credits: Number(e.target.value) })}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2"
+                  />
+                </div>
+              </div>
+              <div className="pt-2 flex justify-end gap-2">
+                <button type="button" onClick={() => setEditSubject(null)} className="px-4 py-2 rounded-xl text-slate-600 cursor-pointer">Cancel</button>
+                <button type="submit" disabled={savingEdit} className="px-4 py-2 rounded-xl bg-blue-600 text-white font-bold cursor-pointer disabled:opacity-50">
+                  {savingEdit ? "Saving..." : "Save Changes"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Student Modal */}
+      {editStudent && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-sm font-bold text-slate-900">Edit Student ({editStudent.student_id})</h3>
+              <button onClick={() => setEditStudent(null)}><X className="w-4 h-4 text-slate-400" /></button>
+            </div>
+            <form onSubmit={handleSaveStudentEdit} className="space-y-3 text-xs">
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">Full Name</label>
+                <input
+                  type="text"
+                  required
+                  value={editStudent.full_name}
+                  onChange={(e) => setEditStudent({ ...editStudent, full_name: e.target.value })}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">Phone Number</label>
+                <input
+                  type="text"
+                  value={editStudent.phone_number}
+                  onChange={(e) => setEditStudent({ ...editStudent, phone_number: e.target.value })}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">Department / Program</label>
+                <input
+                  type="text"
+                  required
+                  value={editStudent.department}
+                  onChange={(e) => setEditStudent({ ...editStudent, department: e.target.value })}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2"
+                />
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Batch Year</label>
+                  <input
+                    type="text"
+                    value={editStudent.batch_year}
+                    onChange={(e) => setEditStudent({ ...editStudent, batch_year: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Semester</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={10}
+                    required
+                    value={editStudent.semester}
+                    onChange={(e) => setEditStudent({ ...editStudent, semester: Number(e.target.value) })}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Section</label>
+                  <input
+                    type="text"
+                    required
+                    value={editStudent.section}
+                    onChange={(e) => setEditStudent({ ...editStudent, section: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2"
+                  />
+                </div>
+              </div>
+              <label className="flex items-center gap-2 font-semibold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={Boolean(editStudent.is_active)}
+                  onChange={(e) => setEditStudent({ ...editStudent, is_active: e.target.checked })}
+                />
+                <span>Active Account</span>
+              </label>
+              <div className="pt-2 flex justify-end gap-2">
+                <button type="button" onClick={() => setEditStudent(null)} className="px-4 py-2 rounded-xl text-slate-600 cursor-pointer">Cancel</button>
+                <button type="submit" disabled={savingEdit} className="px-4 py-2 rounded-xl bg-blue-600 text-white font-bold cursor-pointer disabled:opacity-50">
+                  {savingEdit ? "Saving..." : "Save Changes"}
+                </button>
               </div>
             </form>
           </div>

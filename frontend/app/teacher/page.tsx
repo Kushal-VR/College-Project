@@ -36,6 +36,9 @@ import {
   Video,
   Maximize2,
   Minimize2,
+  Trash2,
+  UserPlus,
+  ExternalLink,
 } from "lucide-react";
 import Link from "next/link";
 import { API_BASE_URL, getAuthHeaders } from "@/lib/api";
@@ -124,10 +127,17 @@ interface TeacherScheduleData {
 function TeacherPortalContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const { user, token } = useAuth();
+  const { user, token, loading: authLoading } = useAuth();
+
+  // Enforce strict authentication: redirect unauthenticated visitors to /login
+  useEffect(() => {
+    if (!authLoading && (!token || !user)) {
+      router.replace("/login");
+    }
+  }, [authLoading, token, user, router]);
 
   // Active tab state
-  type TabType = "live_attendance" | "weekly_timetable" | "subject_matrix" | "today_timeline";
+  type TabType = "live_attendance" | "weekly_timetable" | "subject_matrix" | "today_timeline" | "unrecognized_faces";
   const initialTab = (searchParams.get("tab") as TabType) || "live_attendance";
   const [activeTab, setActiveTab] = useState<TabType>(
     initialTab === ("class_teacher_ledger" as any) ? "live_attendance" : initialTab
@@ -139,11 +149,113 @@ function TeacherPortalContent() {
     if (tabParam) {
       if (tabParam === "class_teacher_ledger") {
         setActiveTab("live_attendance");
-      } else if (["live_attendance", "weekly_timetable", "subject_matrix", "today_timeline"].includes(tabParam)) {
+      } else if (["live_attendance", "weekly_timetable", "subject_matrix", "today_timeline", "unrecognized_faces"].includes(tabParam)) {
         setActiveTab(tabParam as TabType);
       }
     }
   }, [searchParams]);
+
+  // Unrecognized Face Alerts state
+  const [unrecAlerts, setUnrecAlerts] = useState<any[]>([]);
+  const [unrecStudents, setUnrecStudents] = useState<any[]>([]);
+  const [unrecLoading, setUnrecLoading] = useState(false);
+  const [attachSelection, setAttachSelection] = useState<Record<number, string>>({});
+  const [attachSearch, setAttachSearch] = useState<Record<number, string>>({});
+  const [unrecBusyId, setUnrecBusyId] = useState<number | null>(null);
+
+  const loadUnrecognizedFaces = async () => {
+    try {
+      setUnrecLoading(true);
+      const res = await fetch(`${API_BASE_URL}/biometrics/unrecognized-faces`, {
+        headers: getAuthHeaders(token),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        setUnrecAlerts(json.alerts || []);
+        setUnrecStudents(json.students || []);
+      }
+    } catch (err) {
+      console.error("Failed to load unrecognized face alerts", err);
+    } finally {
+      setUnrecLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (token) {
+      loadUnrecognizedFaces();
+    }
+  }, [token]);
+
+  const handleAttachStudent = async (alertId: number, fallbackStudentId?: number | null) => {
+    const rawVal = attachSelection[alertId] || (fallbackStudentId ? String(fallbackStudentId) : "");
+    const studentId = Number(rawVal);
+    if (!studentId) {
+      setActionFeedback({ type: "error", text: "Please select a student from the dropdown first." });
+      return;
+    }
+    try {
+      setUnrecBusyId(alertId);
+      const res = await fetch(`${API_BASE_URL}/biometrics/unrecognized-faces/${alertId}/attach`, {
+        method: "POST",
+        headers: getAuthHeaders(token),
+        body: JSON.stringify({ student_id: studentId }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.detail || "Failed to attach student.");
+      setActionFeedback({
+        type: "success",
+        text: `Face attached to ${json.student_name} (${json.student_roll}).`,
+      });
+      await loadUnrecognizedFaces();
+    } catch (err: unknown) {
+      setActionFeedback({ type: "error", text: err instanceof Error ? err.message : "Error attaching student." });
+    } finally {
+      setUnrecBusyId(null);
+    }
+  };
+
+  const handleMarkUnrecognized = async (alertId: number) => {
+    try {
+      setUnrecBusyId(alertId);
+      const res = await fetch(`${API_BASE_URL}/biometrics/unrecognized-faces/${alertId}/mark-unrecognized`, {
+        method: "POST",
+        headers: getAuthHeaders(token),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.detail || "Failed to mark unrecognized.");
+      setActionFeedback({ type: "success", text: "Face marked as Unrecognized for audit." });
+      await loadUnrecognizedFaces();
+    } catch (err: unknown) {
+      setActionFeedback({ type: "error", text: err instanceof Error ? err.message : "Error updating alert." });
+    } finally {
+      setUnrecBusyId(null);
+    }
+  };
+
+  const handleDeleteUnrecognized = async (alertId: number) => {
+    if (!confirm("Delete this unrecognized face photo from Cloudinary and remove this alert?")) return;
+    try {
+      setUnrecBusyId(alertId);
+      const res = await fetch(`${API_BASE_URL}/biometrics/unrecognized-faces/${alertId}`, {
+        method: "DELETE",
+        headers: getAuthHeaders(token),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.detail || "Failed to delete alert.");
+      setActionFeedback({
+        type: "success",
+        text: json.cloudinary_deleted
+          ? "Alert deleted and photo removed from Cloudinary."
+          : "Alert deleted successfully.",
+      });
+      setUnrecAlerts((prev) => prev.filter((a) => a.id !== alertId));
+    } catch (err: unknown) {
+      setActionFeedback({ type: "error", text: err instanceof Error ? err.message : "Error deleting alert." });
+    } finally {
+      setUnrecBusyId(null);
+    }
+  };
 
   const switchTab = (tab: TabType) => {
     setActiveTab(tab);
@@ -431,13 +543,18 @@ function TeacherPortalContent() {
         </div>
       </div>
 
-      {/* 4 Main Tabs */}
-      <div className="flex items-center p-1 bg-slate-100/90 rounded-2xl border border-slate-200 text-xs gap-1 max-w-fit">
+      {/* Main Navigation Tabs */}
+      <div className="flex flex-wrap items-center p-1 bg-slate-100/90 rounded-2xl border border-slate-200 text-xs gap-1 max-w-full">
         {[
           { id: "live_attendance", label: "Live Class Attendance", icon: CheckCircle2 },
           { id: "weekly_timetable", label: "My Weekly Timetable", icon: CalendarDays },
           { id: "subject_matrix", label: "My Subjects & Students", icon: BookOpen },
           { id: "today_timeline", label: "Today's Schedule", icon: Clock },
+          {
+            id: "unrecognized_faces",
+            label: `Unrecognized Faces${unrecAlerts.filter((a) => a.status === "PENDING").length > 0 ? ` (${unrecAlerts.filter((a) => a.status === "PENDING").length})` : ""}`,
+            icon: AlertTriangle,
+          },
         ].map((tab) => {
           const Icon = tab.icon;
           const isCurrent = activeTab === tab.id;
@@ -809,7 +926,6 @@ function TeacherPortalContent() {
                     <th className="py-3 px-4">Student Roll &amp; Photo</th>
                     <th className="py-3 px-4">Student Name</th>
                     <th className="py-3 px-4">Biometric DP</th>
-                    <th className="py-3 px-4">Duration &amp; Presence</th>
                     <th className="py-3 px-4">Period Status</th>
                     <th className="py-3 px-4 text-right">Attendance Action</th>
                   </tr>
@@ -861,14 +977,6 @@ function TeacherPortalContent() {
                               Pending
                             </span>
                           )}
-                        </td>
-
-                        <td className="py-3 px-4 font-mono text-[11px] text-slate-600">
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-slate-800">
-                              {isPresent ? "60 min (100%)" : "0 min (0%)"}
-                            </span>
-                          </div>
                         </td>
 
                         <td className="py-3 px-4">
@@ -1189,6 +1297,198 @@ function TeacherPortalContent() {
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* =========================================================================
+          TAB 5: UNRECOGNIZED FACES ALERTS (Cloudinary Photos + Attach / Flag / Delete)
+      ========================================================================= */}
+      {activeTab === "unrecognized_faces" && (
+        <div className="bg-white border border-slate-200/90 rounded-3xl p-6 shadow-xs space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+            <div>
+              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <AlertTriangle className="w-5 h-5 text-amber-600" />
+                <span>Unrecognized Faces Reported in Your Class</span>
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Review snapshots stored on Cloudinary CDN. Attach to a student, confirm unrecognized, or delete permanently.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={loadUnrecognizedFaces}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition cursor-pointer shrink-0"
+            >
+              <RotateCw className={`w-3.5 h-3.5 ${unrecLoading ? "animate-spin" : ""}`} />
+              <span>Refresh Alerts</span>
+            </button>
+          </div>
+
+          {unrecLoading && unrecAlerts.length === 0 ? (
+            <div className="py-12 text-center text-xs text-slate-400">Loading unrecognized face alerts...</div>
+          ) : unrecAlerts.length === 0 ? (
+            <div className="py-12 text-center space-y-2">
+              <ShieldCheck className="w-10 h-10 text-emerald-500 mx-auto opacity-80" />
+              <div className="text-sm font-bold text-slate-800">All Clear — No Unrecognized Faces</div>
+              <p className="text-xs text-slate-500">
+                Any unrecognized or out-of-class face detected during your class will appear here and be emailed to you.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {unrecAlerts.map((alert) => {
+                const isBusy = unrecBusyId === alert.id;
+                const statusBadge =
+                  alert.status === "ATTACHED"
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                    : alert.status === "CONFIRMED_UNRECOGNIZED"
+                    ? "bg-rose-50 text-rose-700 border-rose-200"
+                    : "bg-amber-50 text-amber-800 border-amber-200";
+                const statusText =
+                  alert.status === "ATTACHED"
+                    ? `Attached: ${alert.attached_student_name || "Student"}`
+                    : alert.status === "CONFIRMED_UNRECOGNIZED"
+                    ? "Confirmed Unrecognized"
+                    : "Pending Review";
+
+                return (
+                  <div
+                    key={alert.id}
+                    className="rounded-2xl border border-slate-200 bg-slate-50/50 overflow-hidden flex flex-col shadow-2xs"
+                  >
+                    {/* Snapshot Image */}
+                    <div className="relative aspect-video bg-slate-950 flex items-center justify-center overflow-hidden">
+                      {alert.photo_url ? (
+                        <img
+                          src={alert.photo_url}
+                          alt="Unrecognized face snapshot"
+                          className="w-full h-full object-contain"
+                        />
+                      ) : (
+                        <span className="text-xs text-slate-500">No image available</span>
+                      )}
+                      <span
+                        className={`absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${statusBadge}`}
+                      >
+                        {statusText}
+                      </span>
+                      {alert.photo_url && (
+                        <a
+                          href={alert.photo_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="absolute top-2.5 right-2.5 p-1.5 rounded-lg bg-slate-900/80 text-white hover:bg-slate-800 transition"
+                          title="Open full image"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+                    </div>
+
+                    {/* Metadata */}
+                    <div className="p-4 space-y-3 flex-1 flex flex-col justify-between text-xs">
+                      <div className="space-y-1">
+                        <div className="font-bold text-slate-900 flex items-center justify-between gap-2">
+                          <span>Room: {alert.classroom}</span>
+                          <span className="text-[10px] font-mono text-slate-500">
+                            {alert.reason === "NOT_IN_CLASSROOM" ? "OUTSIDE CLASS" : "UNREGISTERED"}
+                          </span>
+                        </div>
+                        {alert.subject_name && (
+                          <div className="text-[11px] text-slate-600">
+                            Subject: <strong>{alert.subject_name}</strong>{" "}
+                            {alert.subject_code ? `(${alert.subject_code})` : ""}
+                          </div>
+                        )}
+                        <div className="text-[10px] text-slate-400 font-mono">
+                          {alert.timestamp ? new Date(alert.timestamp).toLocaleString() : ""}
+                          {alert.email_alert_sent ? " • Email Sent" : ""}
+                        </div>
+                        {alert.outsider_name && alert.status !== "ATTACHED" && (
+                          <div className="text-[11px] text-amber-700 font-semibold">
+                            Possible match: {alert.outsider_name} ({alert.outsider_roll})
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Attach Student Control (with live search) */}
+                      <div className="space-y-2 pt-2 border-t border-slate-200/80">
+                        <div className="relative">
+                          <Search className="w-3 h-3 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="text"
+                            placeholder="Search student name or roll..."
+                            value={attachSearch[alert.id] || ""}
+                            onChange={(e) =>
+                              setAttachSearch((prev) => ({ ...prev, [alert.id]: e.target.value }))
+                            }
+                            className="w-full bg-white border border-slate-200 rounded-lg pl-7 pr-2.5 py-1 text-[11px] text-slate-800 focus:outline-none focus:border-blue-500"
+                          />
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <select
+                            value={attachSelection[alert.id] ?? (alert.attached_student_id ? String(alert.attached_student_id) : "")}
+                            onChange={(e) =>
+                              setAttachSelection((prev) => ({ ...prev, [alert.id]: e.target.value }))
+                            }
+                            className="flex-1 min-w-0 bg-white border border-slate-300 rounded-xl px-2.5 py-1.5 text-[11px] font-semibold text-slate-800"
+                          >
+                            <option value="">Select student...</option>
+                            {unrecStudents
+                              .filter((st) => {
+                                const q = (attachSearch[alert.id] || "").trim().toLowerCase();
+                                if (!q) return true;
+                                return (
+                                  (st.full_name || "").toLowerCase().includes(q) ||
+                                  (st.roll_number || "").toLowerCase().includes(q)
+                                );
+                              })
+                              .map((st) => (
+                                <option key={st.id} value={String(st.id)}>
+                                  {st.full_name} ({st.roll_number})
+                                </option>
+                              ))}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleAttachStudent(alert.id, alert.attached_student_id)}
+                            className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold text-[11px] transition cursor-pointer shrink-0"
+                          >
+                            <UserPlus className="w-3.5 h-3.5" />
+                            <span>Attach</span>
+                          </button>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleMarkUnrecognized(alert.id)}
+                            className="flex-1 flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 font-bold text-[11px] transition cursor-pointer disabled:opacity-50"
+                          >
+                            <AlertCircle className="w-3.5 h-3.5" />
+                            <span>Mark Unrecognized</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleDeleteUnrecognized(alert.id)}
+                            className="flex items-center justify-center gap-1 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-bold text-[11px] transition cursor-pointer disabled:opacity-50"
+                            title="Delete photo from Cloudinary and remove alert"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Delete</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 

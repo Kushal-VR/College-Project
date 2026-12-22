@@ -617,25 +617,23 @@ export default function TimetablePage() {
     return `${h}:${m}`;
   };
 
+  const toMinutes = (t?: string): number | null => {
+    if (!t) return null;
+    const parts = t.trim().split(":");
+    if (parts.length < 2) return null;
+    const h = parseInt(parts[0], 10);
+    const m = parseInt(parts[1], 10);
+    if (isNaN(h) || isNaN(m)) return null;
+    return h * 60 + m;
+  };
+
   const getSlot = (day: string, period: TimePeriodConfig) => {
     const pStart = normalizeTimeStr(period.start);
-    const pEnd = normalizeTimeStr(period.end);
-
     return slots.find((s) => {
       if (s.day_of_week.trim().toLowerCase() !== day.trim().toLowerCase()) {
         return false;
       }
-      const sStart = normalizeTimeStr(s.start_time);
-      const sEnd = normalizeTimeStr(s.end_time);
-
-      const pNum = parseInt(period.id.replace(/\D/g, ""), 10);
-      if (s.period_number && !isNaN(pNum) && s.period_number === pNum) {
-        return true;
-      }
-      if (sStart === pStart) {
-        return true;
-      }
-      return Boolean(sStart && pStart && sStart <= pStart && sEnd >= pEnd);
+      return normalizeTimeStr(s.start_time) === pStart;
     });
   };
 
